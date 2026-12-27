@@ -1,0 +1,85 @@
+name: Gerar aplicativo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: gerar-apk
+
+jobs:
+  apk:
+    name: APK (Android)
+    runs-on: ubuntu-latest
+    steps:
+      # começa em 11: as versões anteriores foram geradas no computador
+      - run: echo "NUMERO_VERSAO=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Preparar a chave de assinatura
+        env:
+          CHAVE_APP: ${{ secrets.CHAVE_APP }}
+        run: |
+          if [ -z "$CHAVE_APP" ]; then
+            echo "::error::Falta o segredo CHAVE_APP. Veja o passo 2 do COMO-INSTALAR.md"
+            exit 1
+          fi
+          CHAVE_APP="$(printf '%s' "$CHAVE_APP" | tr -d '[:space:]')"
+          SENHA="${CHAVE_APP%%:*}"
+          echo "::add-mask::$SENHA"
+          printf '%s' "${CHAVE_APP#*:}" | base64 -d > "$RUNNER_TEMP/chave.p12"
+          echo "SENHA_CHAVE=$SENHA" >> "$GITHUB_ENV"
+          echo "ARQUIVO_CHAVE=$RUNNER_TEMP/chave.p12" >> "$GITHUB_ENV"
+
+      - name: Gerar o APK
+        run: gradle --no-daemon assembleRelease
+
+      - name: Publicar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk checklist-abts.apk
+          gh release create "v$NUMERO_VERSAO" checklist-abts.apk --target "$GITHUB_SHA" --title "Versão 1.$NUMERO_VERSAO" --notes-file novidades.txt
+
+  site:
+    name: Site (iPhone)
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pagina.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o site
+        run: |
+          cp -r app/src/main/assets site
+          cp novidades.txt site/
+          sed -i 's/const VERSAO = "0"/const VERSAO = "'$((GITHUB_RUN_NUMBER + 10))'"/' site/sw.js
+          echo "window.VERSAO_WEB = \"1.$((GITHUB_RUN_NUMBER + 10))\";" > site/versao.js
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          s = pathlib.Path("site"); n = int(os.environ["GITHUB_RUN_NUMBER"]) + 10
+          arq = {p.name: base64.b64encode(p.read_bytes()).decode() for p in sorted(s.iterdir())
+                 if p.name not in ("sw.js", "novidades.txt")}
+          info = {"n": n, "apkMin": int(open("apk-minimo.txt").read()), "novidades": open("novidades.txt", encoding="utf-8").read()}
+          (s / "versao.json").write_text(json.dumps(info))
+          (s / "pacote.json").write_text(json.dumps({"n": n, "arquivos": arq}))
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: pagina
+        uses: actions/deploy-pages@v4

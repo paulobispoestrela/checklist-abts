@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "dados": {
+      ".read": "auth != null && (auth.token.email === 'guarnicao@example.com' || auth.token.email === 'admin@example.com')",
+      "lista": { ".write": "auth != null && auth.token.email === 'admin@example.com'" },
+      "$c": { ".write": "$c.beginsWith('c_') && auth != null && (auth.token.email === 'admin@example.com' || (auth.token.email === 'guarnicao@example.com' && newData.exists()))" }
+    },
+    "historico": {
+      ".read": "auth != null && (auth.token.email === 'guarnicao@example.com' || auth.token.email === 'admin@example.com')",
+      "$vtr": { "$data": { ".write": "auth != null && (auth.token.email === 'admin@example.com' || (auth.token.email === 'guarnicao@example.com' && newData.exists()))" } }
+    }
+  }
+}

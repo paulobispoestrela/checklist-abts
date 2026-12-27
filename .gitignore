@@ -1,0 +1,6 @@
+*.p12
+*.jks
+chave-secreta*
+build/
+.gradle/
+lista-de-materiais*

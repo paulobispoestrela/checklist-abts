@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checklist ABTS</title>
+<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" href="icone.png">
+<meta name="theme-color" content="#b3140f">
+</head>
+<body>
+<header>
+  <img id="brasao" src="brasao.png" alt="Brasão do CBMBA" hidden>
+  <div class="cab"><strong id="titulo">Checklist ABTS</strong><span id="sub"></span></div>
+  <span id="rede" role="status"></span>
+</header>
+<div id="aviso" hidden><span id="avisoTxt"></span><button id="avisoBt">Atualizar</button></div>
+<main id="tela"></main>
+<nav id="nav" aria-label="Telas">
+  <button data-t="servico">Serviço</button>
+  <button data-t="materiais">Materiais</button>
+  <button data-t="historico">Histórico</button>
+  <button data-t="sugestoes">Sugestões</button>
+  <button data-t="ajustes">Lista</button>
+</nav>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+<script src="versao.js"></script>
+<script src="config.js"></script>
+<script src="dados.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

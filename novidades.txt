@@ -1,0 +1,3 @@
+- Aba Sugestões: peça para adicionar ou retirar um material, ou deixe uma observação.
+- Finalizar e reabrir ficam só com quem está fazendo a conferência, e os outros veem o nome.
+- Atualização online: as próximas mudanças chegam sem precisar de arquivo APK.
