@@ -3,6 +3,7 @@ name: Gerar aplicativo
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "firebase-regras.json"]
   workflow_dispatch:
 
 permissions:
@@ -35,9 +36,10 @@ jobs:
           CHAVE_APP: ${{ secrets.CHAVE_APP }}
         run: |
           if [ -z "$CHAVE_APP" ]; then
-            echo "::error::Falta o segredo CHAVE_APP. Veja o passo 2 do COMO-INSTALAR.md"
-            exit 1
+            echo "::notice::Sem o segredo CHAVE_APP: o APK não foi gerado. A atualização online funciona normalmente."
+            exit 0
           fi
+          echo "TEM_CHAVE=sim" >> "$GITHUB_ENV"
           CHAVE_APP="$(printf '%s' "$CHAVE_APP" | tr -d '[:space:]')"
           SENHA="${CHAVE_APP%%:*}"
           echo "::add-mask::$SENHA"
@@ -46,9 +48,11 @@ jobs:
           echo "ARQUIVO_CHAVE=$RUNNER_TEMP/chave.p12" >> "$GITHUB_ENV"
 
       - name: Gerar o APK
+        if: env.TEM_CHAVE
         run: gradle --no-daemon assembleRelease
 
       - name: Publicar a versão
+        if: env.TEM_CHAVE
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
