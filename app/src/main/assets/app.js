@@ -480,7 +480,7 @@ async function verificar(manual) {
   try {
     const r = await fetch(site() + "versao.json?" + Date.now(), { cache: "no-store" }); if (!r.ok) throw 0;
     const j = await r.json();
-    if (j.n > App.numero()) { versao = { n: j.n, txt: j.novidades || "", apk: App.codigo() < (j.apkMin || 0) }; $("#avisoTxt").textContent = "Versão nova do aplicativo disponível"; $("#aviso").hidden = false; if (manual || guarda.ler("visto") !== j.n) { guarda.por("visto", j.n); abrirVersao(); } }
+    if (j.n > App.numero()) { versao = { n: j.n, txt: j.novidades || "", apk: App.codigo() < (j.apkMin || 0) }; $("#avisoTxt").textContent = "O Seu Guerreiro, atualize o Aplicativo!!"; $("#aviso").hidden = false; if (manual || guarda.ler("visto") !== j.n) { guarda.por("visto", j.n); abrirVersao(); } }
     else if (manual) toast("Você já está na versão mais nova.");
   } catch { if (manual) toast("Não foi possível verificar. Confira a internet."); }
 }
@@ -493,7 +493,7 @@ async function baixarVersao() {
     Dados.salvarJa(); if (!App.trocarTelas(versao.n, t)) throw 0;
   } catch { toast("Não foi possível atualizar agora. Confira a internet e tente de novo."); }
 }
-function abrirVersao() { if (dlg.open) return; janela(`<h2>Atualize o aplicativo</h2>${versao.txt ? `<b>O que mudou</b><pre>${esc(versao.txt)}</pre>` : ""}<p class="mut">Os dados são mantidos.</p><div class="pes"><button type="button" data-x>Depois</button><button class="pri" value="ok">Atualizar</button></div>`, () => { if (versao.sw) { trocando = true; versao.sw.postMessage("trocar"); return; } baixarVersao(); }); }
+function abrirVersao() { if (dlg.open) return; janela(`<h2>O Seu Guerreiro, atualize o Aplicativo!!</h2>${versao.txt ? `<b>O que mudou</b><pre>${esc(versao.txt)}</pre>` : ""}<p class="mut">Os dados são mantidos.</p><div class="pes"><button type="button" data-x>Depois</button><button class="pri" value="ok">Atualizar</button></div>`, () => { if (versao.sw) { trocando = true; versao.sw.postMessage("trocar"); return; } baixarVersao(); }); }
 // iPhone e navegador: a versão nova chega pelo próprio site
 let reg = null, trocando = false;
 if (!App && "serviceWorker" in navigator && /^http/.test(location.protocol)) {
@@ -501,7 +501,7 @@ if (!App && "serviceWorker" in navigator && /^http/.test(location.protocol)) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => {
     reg = r; const olha = async s => { if (!s || !navigator.serviceWorker.controller) return;
       const txt = await fetch("novidades.txt?" + Date.now()).then(x => x.ok ? x.text() : "").catch(() => "");
-      versao = { sw: s, txt }; $("#avisoTxt").textContent = "Versão nova do aplicativo disponível"; $("#aviso").hidden = false; abrirVersao(); };
+      versao = { sw: s, txt }; $("#avisoTxt").textContent = "O Seu Guerreiro, atualize o Aplicativo!!"; $("#aviso").hidden = false; abrirVersao(); };
     olha(r.waiting);
     r.addEventListener("updatefound", () => { const s = r.installing; s.addEventListener("statechange", () => s.state === "installed" && olha(s)); });
   }).catch(() => {});
