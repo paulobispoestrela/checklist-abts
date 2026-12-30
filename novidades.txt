@@ -1,3 +1,2 @@
-- Aba Sugestões: peça para adicionar ou retirar um material, ou deixe uma observação.
-- Finalizar e reabrir ficam só com quem está fazendo a conferência, e os outros veem o nome.
-- Atualização online: as próximas mudanças chegam sem precisar de arquivo APK.
+- O nome do comandante é pedido logo ao começar o checklist e agora é obrigatório.
+- Hora da última atualização do checklist, com o nome de quem mexeu por último.

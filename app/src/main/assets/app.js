@@ -32,7 +32,7 @@ const passado = () => E.data !== hoje();  // só o checklist de hoje pode ser al
 const trava = () => passado() || !!conf().fim;
 const presa = () => { if (!trava()) return false; toast(passado() ? "Só o checklist de hoje pode ser alterado." : "Checklist finalizado. Reabra na tela Serviço."); render(); return true; };
 function sumario(o, dv = 0, dm = 0, cmt = conf().cmt, grupo = conf().grupo) { const t = total(), p = `historico/${E.vtr}/${E.data}/`; o[p + "vtr"] = vtr().nome; o[p + "cmt"] = cmt || null; o[p + "grupo"] = grupo || null; o[p + "ps"] = [...new Set([...pessoas(conf()), quem()])].filter(Boolean).join(", ") || null; o[p + "t"] = t.t; o[p + "v"] = t.v + dv; o[p + "m"] = t.m + dm; return o; }
-const gravaC = m => { const o = { [raizC() + "atualizado"]: Date.now() }; for (const k in m) o[raizC() + k] = m[k]; Dados.escrever(sumario(o, 0, 0, "cmt" in m ? m.cmt : conf().cmt, "grupo" in m ? m.grupo : conf().grupo)); };
+const gravaC = m => { const o = marcaUlt({ [raizC() + "atualizado"]: Date.now() }); for (const k in m) o[raizC() + k] = m[k]; Dados.escrever(sumario(o, 0, 0, "cmt" in m ? m.cmt : conf().cmt, "grupo" in m ? m.grupo : conf().grupo)); };
 
 /* ---- quem está fazendo o checklist: vale para este aparelho e só no dia ---- */
 const quem = () => E.quemDia === hoje() ? E.quem || "" : "";
@@ -47,6 +47,27 @@ function comNome(fn) { // pede a identificação antes de continuar
   janela(`<h2>Identifique-se</h2><p>Seu nome fica registrado nos materiais que você conferir.</p>${campoNome("", "Quem está fazendo o checklist")}${pes("Continuar")}`, () => { if (!$("#fp").value.trim()) return false; setQuem($("#fp").value); render(); setTimeout(fn); });
   return false;
 }
+const nomesCmt = () => [...new Set(Object.values(Dados.db.conferencias || {}).flatMap(v => Object.values(v).map(c => c?.cmt)).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join("");
+function comCmt(fn) { // ninguém marca material sem o comandante informado; pede junto o nome de quem confere, se faltar
+  if (trava() || conf().cmt) return comNome(fn);
+  const alvo = raizC(), sem = !quem();
+  janela(`<h2>Informe o comandante</h2><p>O comandante é obrigatório para fazer o checklist.</p><label>Comandante<input id="fcmt" list="fcmts" autocomplete="off" required maxlength="60" placeholder="Posto e nome de guerra"></label><datalist id="fcmts">${nomesCmt()}</datalist>${sem ? campoNome("", "Quem está fazendo o checklist") : ""}${pes("Continuar")}`, () => {
+    const c = $("#fcmt").value.trim(); if (!c || sem && !$("#fp").value.trim()) return false;
+    if (sem) setQuem($("#fp").value);
+    if (raizC() !== alvo || presa()) return;
+    if (!conf().cmt) gravaC({ cmt: c }); // outra pessoa pode ter informado enquanto a janela estava aberta
+    render(); setTimeout(fn); });
+  return false;
+}
+// ao abrir os materiais para começar, já pergunta o comandante; cancelar deixa só consultar
+const pedeCmt = () => { if (!dlg.open && !trava() && !conf().cmt && ord(vtr()?.comps).length) comCmt(() => {}); };
+/* ---- última atualização: hora e nome de quem mexeu por último ---- */
+const marcaUlt = o => { o[raizC() + "ult"] = { h: Date.now(), ...(quem() ? { p: quem() } : {}) }; return o; };
+function ultima(k = conf()) {
+  const u = [k.ult, ...Object.values(k.itens || {}), ...registros(k)].filter(x => x?.h).sort((a, b) => b.h - a.h)[0];
+  return k.atualizado > (u?.h || 0) + 2000 ? { h: k.atualizado } : u; // versões antigas não guardam o nome em toda mudança
+}
+const linhaUlt = () => { const u = ultima(); return u ? `<p class="mut ult">Última atualização: <b>${hora(u.h)}</b>${u.p ? `, por <b>${esc(u.p)}</b>` : ""}</p>` : ""; };
 // o botão Finalizar aparece só no aparelho que está marcando ou alterando esta conferência
 const chaveEdicao = (n = conf().reab || 0) => `${E.vtr}/${E.data}/${n}`;
 const editando = () => !!quem() && E.edit === chaveEdicao();
@@ -96,7 +117,7 @@ function gravaItem(it, id, m) {
   o[raizC() + "itens/" + id] = m ? { ...m, ...(ant ? { a: ant } : {}) } : null;
   // mudança no que já estava marcado (ou depois de reabrir) fica registrada
   if ((k || m) && (conf().reab || k && (k.p !== quem() || mal(it, k)))) o[raizC() + "log/" + novoId("g")] = { t: "mud", h: Date.now(), p: quem(), n: it.n, de: estado(it, k), para: estado(it, m) };
-  assume(o);
+  assume(marcaUlt(o));
   Dados.escrever(sumario(o, (m ? 1 : 0) - (k ? 1 : 0), (mal(it, m) ? 1 : 0) - (mal(it, k) ? 1 : 0)));
 }
 const txtAlt = a => `Previsto ${a.e}, encontrado ${a.q}${a.obs ? ". " + a.obs : ""}`;
@@ -104,19 +125,19 @@ const listaAbertas = () => ord(vtr()?.comps).flatMap(([cid, c]) => ord(c.itens).
 
 /* ---- telas ---- */
 function telaServico() {
-  const k = conf(), t = total(), nomes = [...new Set(Object.values(Dados.db.conferencias || {}).flatMap(v => Object.values(v).map(c => c?.cmt)).filter(Boolean))];
+  const k = conf(), t = total();
   const bt = ([id, c]) => { const r = conta(c), p = r.t ? r.v / r.t * 100 : 0, na = ord(c.itens).filter(([i]) => alt(i)).length;
     return `<button data-a="abrir" data-id="${esc(id)}" class="${na || r.m ? "mal" : r.t && r.v === r.t ? "fim" : ""}" aria-label="${esc(c.nome)}: ${r.v} de ${r.t}${na ? `, ${na} com alteração` : ""}"><i style="height:${p}%"></i><b>${esc(rotulo(c))}</b><span>${r.v}/${r.t}</span>${na ? `<em>⚠ ${na}</em>` : ""}</button>`; };
   const cs = ord(vtr()?.comps), ab = listaAbertas();
-  return `<div class="duas cg"><label>Comandante<input id="cmt" list="cmts" autocomplete="off" placeholder="Posto e nome de guerra" value="${esc(k.cmt)}" ${trava() ? "disabled" : ""}></label>
+  return `<div class="duas cg"><label>Comandante${trava() || k.cmt ? "" : ` <span class="zero">(obrigatório)</span>`}<input id="cmt" list="cmts" autocomplete="off" required placeholder="Posto e nome de guerra" value="${esc(k.cmt)}" ${trava() ? "disabled" : ""}></label>
   <label>Grupo<select id="grupo" ${trava() ? "disabled" : ""}><option value="">Escolher</option>${GRUPOS.map(g => `<option ${g === k.grupo ? "selected" : ""}>${g}</option>`).join("")}</select></label></div>
-  <datalist id="cmts">${nomes.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+  <datalist id="cmts">${nomesCmt()}</datalist>
   ${trava() ? "" : `<label>Quem está fazendo o checklist<input id="quem" list="ps" autocomplete="off" maxlength="60" placeholder="Posto e nome de guerra" value="${esc(quem())}"></label><datalist id="ps">${conhecidos().map(n => `<option value="${esc(n)}">`).join("")}</datalist>`}
   ${pessoas(k).length ? `<p class="mut conf">Conferido por: <b>${esc(pessoas(k).join(", "))}</b></p>` : ""}
   <div class="duas"><label>Data<input id="data" type="date" max="${hoje()}" value="${esc(E.data)}"></label>
   <label>VTR<select id="vtr">${vtrs().map(([id, v]) => `<option value="${esc(id)}" ${id === E.vtr ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label></div>
   ${passado() ? `<p class="so">Checklist de ${dataBR(E.data)}: só consulta. <button data-a="hoje">Ir para hoje</button></p>` : ""}${avisoUso()}<h2>${k.fim ? "Conferência finalizada" : t.t ? `${t.v} de ${t.t} materiais verificados` : "Ainda sem materiais"}</h2>
-  <p class="mut">${t.m ? `${t.m} com alteração. ` : ""}${t.t ? "Toque no compartimento para conferir." : `A lista de ${esc(vtr()?.nome)} ainda não foi cadastrada. ${Dados.papel === "admin" ? "Cadastre na tela Lista." : "O administrador precisa cadastrar."}`}</p>
+  <p class="mut">${t.m ? `${t.m} com alteração. ` : ""}${t.t ? "Toque no compartimento para conferir." : `A lista de ${esc(vtr()?.nome)} ainda não foi cadastrada. ${Dados.papel === "admin" ? "Cadastre na tela Lista." : "O administrador precisa cadastrar."}`}</p>${linhaUlt()}
   
   <div class="vtr"${cs.length ? "" : " hidden"}>${["C", "D", "S", "E", "T"].map(l => `<div class="${l}">${cs.filter(([, c]) => (c.lado || "S") === l).map(bt).join("")}</div>`).join("")}</div>
   ${ab.length ? `<div class="abertas"><h3>⚠ ${ab.length} ${ab.length > 1 ? "materiais" : "material"} com alteração</h3>${ab.map(x => `<button data-a="abrir" data-id="${esc(x.cid)}" data-alt="${esc(x.id)}"><b>${esc(x.it.n)}</b><span>${esc(rotulo(x.c))} · ${esc(txtAlt(x.a))}</span><span>Desde ${esc(dataBR(x.a.desde || x.a.d))}${x.a.p || x.a.cmt ? ", registrado por " + esc(x.a.p || x.a.cmt) : ""}</span></button>`).join("")}</div>` : ""}
@@ -161,7 +182,7 @@ function listas(cs = ord(vtr()?.comps), k = conf()) {
   const cheio = !n.s && n.v;
   return `${b ? "" : `<div class="chips">${cs.map(([id, c]) => { const r = conta(c); return `<button data-a="comp" data-id="${esc(id)}" aria-pressed="${id === E.comp}" class="${r.t && r.v === r.t ? "fim" : ""}">${esc(rotulo(c))}</button>`; }).join("")}</div><h2>${esc(cs[i][1].nome)}</h2>`}
   ${passado() ? `<p class="so">Checklist de ${dataBR(E.data)}: só consulta.</p>` : k.fim ? `<p class="so">Conferência finalizada. Para mudar algo, reabra na tela Serviço.</p>` : ""}
-  ${avisoUso()}
+  ${avisoUso()}${linhaUlt()}
   <div class="abas" role="tablist"><button role="tab" data-a="aba" data-id="sel" aria-selected="${E.aba === "sel"}">A verificar (${n.s})</button><button role="tab" class="v" data-a="aba" data-id="ver" aria-selected="${E.aba === "ver"}">Verificados (${n.v})</button></div>
   <div class="cols"><section class="${E.aba === "sel" ? "on" : ""}">${L.s.join("") || `<div class="vazio">${cheio ? "Tudo verificado aqui." : "Nenhum material encontrado."}${cheio && prox && !b ? `<br><button class="pri" style="margin-top:12px" data-a="comp" data-id="${esc(prox[0])}">Ir para ${esc(rotulo(prox[1]))}</button>` : ""}</div>`}</section>
   <section class="${E.aba === "ver" ? "on" : ""}">${L.v.join("") || `<div class="vazio">Toque na caixinha de um material na aba A verificar e ele passa para cá.</div>`}</section></div>`;
@@ -255,7 +276,7 @@ function render() {
   const c = $(".chips"); if (c) { c.scrollLeft = chips; const s = c.querySelector("[aria-pressed=true]"); if (s && (s.offsetLeft < c.scrollLeft || s.offsetLeft + s.offsetWidth > c.scrollLeft + c.clientWidth)) c.scrollLeft = s.offsetLeft - 16; }
 }
 tela.addEventListener("focusout", () => setTimeout(() => adiada && render(), 60));
-function ir(t) { E.tela = t; E.busca = ""; E.hist = ""; document.activeElement?.blur(); render(); tela.scrollTop = 0; if (t === "historico" && E.vtr) Dados.buscar("historico/" + E.vtr, `&orderBy="$key"&limitToLast=60`).catch(() => {}); }
+function ir(t) { E.tela = t; E.busca = ""; E.hist = ""; document.activeElement?.blur(); render(); tela.scrollTop = 0; if (t === "materiais") pedeCmt(); if (t === "historico" && E.vtr) Dados.buscar("historico/" + E.vtr, `&orderBy="$key"&limitToLast=60`).catch(() => {}); }
 
 /* ---- avisos e janelas ---- */
 let toastT;
@@ -391,9 +412,9 @@ const acoes = {
   abaH: b => { E.abaH = b.dataset.id; render(); },
   comp: b => { E.comp = b.dataset.id; E.aba = "sel"; render(); tela.scrollTop = 0; },
   aba: b => { E.aba = b.dataset.id; if (document.activeElement?.id === "busca") document.activeElement.blur(); render(); },
-  marcar: b => { if (!comNome(() => acoes.marcar(b))) return; const it = itemDe(b), id = b.dataset.id; if (gravaItem(it, id, { q: it.q }) === false) return; toast(`${it.n.split(" (")[0]} verificado`, "Desfazer", () => gravaItem(it, id, null)); },
+  marcar: b => { if (!comCmt(() => acoes.marcar(b))) return; const it = itemDe(b), id = b.dataset.id; if (gravaItem(it, id, { q: it.q }) === false) return; toast(`${it.n.split(" (")[0]} verificado`, "Desfazer", () => gravaItem(it, id, null)); },
   voltar: b => { if (comNome(() => acoes.voltar(b))) gravaItem(itemDe(b), b.dataset.id, null); },
-  alterar: b => { if (!comNome(() => acoes.alterar(b))) return; const it = itemDe(b), id = b.dataset.id, m = conf().itens?.[id], a = !m && alt(id), p = m || a;
+  alterar: b => { if (!comCmt(() => acoes.alterar(b))) return; const it = itemDe(b), id = b.dataset.id, m = conf().itens?.[id], a = !m && alt(id), p = m || a;
     janela(`<h2>${esc(it.n)}</h2><p class="mut">Previsto: ${it.q}</p>${a ? `<div class="avisoalt"><strong class="selo">⚠ Com alteração desde ${dataBR(a.desde || a.d)}</strong><p>${esc(txtAlt(a))}${a.p || a.cmt ? `<br>Registrado por ${esc(a.p || a.cmt)}` : ""}</p><button class="largo" value="res">Resolvido, está completo</button></div><p>Se continua assim, confira os dados e toque em Salvar.</p>` : ""}<b>Quantidade encontrada</b>${passo(p ? p.q : it.q)}<label>Observação<input id="fo" maxlength="300" placeholder="Ex.: danificado, em manutenção" value="${esc(p?.obs)}"></label>${pes("Salvar")}`, r => {
       if (r === "res") { gravaItem(it, id, { q: it.q }); return; }
       const o = { q: Math.max(0, Math.floor(+$("#fq").value || 0)) }, t = $("#fo").value.trim(); if (t) o.obs = t; gravaItem(it, id, o); }); },
@@ -404,12 +425,12 @@ const acoes = {
     const falta = t.t - t.v;
     confirma("Finalizar conferência?", falta ? `Ainda há ${falta} materiais não verificados. Eles vão aparecer no relatório como não verificados.` : `Todos os ${t.t} materiais foram verificados.`, "Finalizar", () => {
       if (presa() || ocupada()) return; const d = E.data, fim = Date.now(), { alt: al, ...resto } = separa(conf(), d), reg = { t: "fim", h: fim, p: quem() };
-      Dados.escrever({ [raizC() + "log/" + novoId("g")]: reg, [raizC() + "uso"]: null, [raizC() + "fim"]: fim, [raizC() + "atualizado"]: fim, [`historico/${E.vtr}/${d}`]: { cmt: k.cmt, grupo: k.grupo, ps: [...new Set([...pessoas(conf()), quem()])].join(", "), vtr: vtr().nome, fim, ...t, alt: al }, [`detalhes/${E.vtr}/${d}`]: { ...resto, fim, log: [...registros(conf()), reg] } }); setTimeout(() => verRelatorio(d), 50); }); },
+      Dados.escrever({ [raizC() + "log/" + novoId("g")]: reg, [raizC() + "uso"]: null, [raizC() + "ult"]: { h: fim, p: quem() }, [raizC() + "fim"]: fim, [raizC() + "atualizado"]: fim, [`historico/${E.vtr}/${d}`]: { cmt: k.cmt, grupo: k.grupo, ps: [...new Set([...pessoas(conf()), quem()])].join(", "), vtr: vtr().nome, fim, ...t, alt: al }, [`detalhes/${E.vtr}/${d}`]: { ...resto, fim, log: [...registros(conf()), reg] } }); setTimeout(() => verRelatorio(d), 50); }); },
   reabrir: () => { const n = conf().reab || 0; if (passado()) return presa(); if (ocupada()) return; if (n >= MAX_REAB) return render();
     janela(`<h2>Reabrir para alterar</h2><p>Será a reabertura ${n + 1} de ${MAX_REAB} permitidas hoje. O que mudar fica registrado no seu nome.</p>${campoNome("", "Quem vai alterar")}${pes("Reabrir")}`, () => {
       if (!$("#fp").value.trim()) return false; if (passado()) { presa(); return; } if (ocupada()) return; if (!conf().fim) { toast("A conferência já foi reaberta."); return; } setQuem($("#fp").value);
       E.edit = chaveEdicao(n + 1);
-      Dados.escrever({ [raizC() + "fim"]: null, [raizC() + "reab"]: n + 1, [raizC() + "atualizado"]: Date.now(), [raizC() + "log/" + novoId("g")]: { t: "reab", h: Date.now(), p: quem() }, [`historico/${E.vtr}/${E.data}/fim`]: null, [raizC() + "uso"]: { p: quem(), d: aparelho, h: Date.now() } }); }); },
+      Dados.escrever({ [raizC() + "fim"]: null, [raizC() + "ult"]: { h: Date.now(), p: quem() }, [raizC() + "reab"]: n + 1, [raizC() + "atualizado"]: Date.now(), [raizC() + "log/" + novoId("g")]: { t: "reab", h: Date.now(), p: quem() }, [`historico/${E.vtr}/${E.data}/fim`]: null, [raizC() + "uso"]: { p: quem(), d: aparelho, h: Date.now() } }); }); },
   hoje: () => { E.data = E.dia = hoje(); render(); },
   verrel: async () => { if (!Dados.db.historico?.[E.vtr]?.[E.data]) await Dados.buscar(`historico/${E.vtr}/${E.data}`).catch(() => {}); verRelatorio(E.data); },
   rel: b => verRelatorio(b.dataset.id),
@@ -453,7 +474,10 @@ tela.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if
 $("#nav").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (b) ir(b.dataset.t); });
 tela.addEventListener("change", e => {
   const { id, value } = e.target;
-  if (id === "cmt") { if (!presa()) gravaC({ cmt: value.trim() || null }); }
+  if (id === "cmt" && !presa()) {
+    if (value.trim()) gravaC({ cmt: value.trim() });
+    else if (conf().cmt) { e.target.value = conf().cmt; toast("O comandante é obrigatório. Para trocar, escreva o outro nome."); }
+  }
   if (id === "grupo") { e.target.blur(); if (!presa()) gravaC({ grupo: value || null }); }
   if (id === "quem") { setQuem(value); render(); }
   if (id === "data" && value) { E.data = value > hoje() ? hoje() : value; E.dia = hoje(); }
