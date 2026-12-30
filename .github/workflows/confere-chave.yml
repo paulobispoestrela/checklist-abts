@@ -1,0 +1,14 @@
+name: Conferir chave
+on: { push: { branches: [claude/confere-chave] } }
+permissions: {}
+jobs:
+  confere:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHAVE_APP: ${{ secrets.CHAVE_APP }}
+        run: |
+          [ -n "$CHAVE_APP" ] || { echo "sem CHAVE_APP"; exit 1; }
+          C="$(printf '%s' "$CHAVE_APP" | tr -d '[:space:]')"; export S="${C%%:*}"; echo "::add-mask::$S"
+          printf '%s' "${C#*:}" | base64 -d > "$RUNNER_TEMP/c.p12"
+          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/c.p12" -storepass:env S -alias abts 2>/dev/null | tr -d ':' | grep -qi 97e83ea99e838e118df6c35b4069c1e404f3401cd45717ca0c4c41221e2b1d5c && echo "chave certa"
