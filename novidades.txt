@@ -1,2 +1,3 @@
+- Aviso quando o checklist passa de 30 minutos sem ser finalizado. No Android com o APK novo, chega como notificação, mesmo com o app fechado.
 - O nome do comandante é pedido logo ao começar o checklist e agora é obrigatório.
 - Hora da última atualização do checklist, com o nome de quem mexeu por último.

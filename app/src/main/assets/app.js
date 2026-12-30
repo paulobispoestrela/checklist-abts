@@ -86,11 +86,49 @@ function usoOutro() {
 const ocupada = () => { const u = usoOutro(); if (!u) return false; toast(`${u.p} está utilizando a conferência agora.`); render(); return true; };
 const assume = o => { if (!usoOutro()) o[raizC() + "uso"] = { p: quem(), d: aparelho, h: Date.now() }; return o; };
 const avisoUso = () => { const u = usoOutro(); return u && !trava() ? `<p class="uso"><b>${esc(u.p)}</b> está fazendo a conferência agora. Só essa pessoa pode finalizar.</p>` : ""; };
+/* ---- checklist de hoje aberto há mais de 30 minutos: avisa uma vez em cada celular com o app na tela ----
+   O tempo conta da primeira marcação; reabrir recomeça a contagem. */
+const PRAZO = 30 * 60e3;
+const inicio = k => k?.ini || Math.min(...Object.values(k?.itens || {}).map(m => m.h).filter(Boolean));
+const atrasado = k => !!k && !k.fim && Date.now() - inicio(k) >= PRAZO;
+const linhaAtraso = () => !passado() && atrasado(conf()) ? `<p class="uso atraso">⏰ Checklist aberto desde <b>${hora(inicio(conf()))}</b> e ainda não finalizado.</p>` : "";
+function lembrar() {
+  if (dlg.open || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; // não interrompe quem está digitando
+  if (Dados.comServidor && !Dados.conectado && !editando()) return;                      // sem rede, outro celular já pode ter finalizado
+  const d = hoje(), g = guarda.ler("lembrou", {}), vistos = g.d === d ? g.v : [];
+  for (const [id, v] of vtrs()) {
+    const k = Dados.db.conferencias?.[id]?.[d]; if (!atrasado(k)) continue;
+    const chave = `${id}/${k.reab || 0}`; if (vistos.includes(chave)) continue;
+    guarda.por("lembrou", { d, v: [...vistos, chave] });
+    const t = ord(v.comps).reduce((n, [, c]) => { const x = conta(c, k); return n + x.t - x.v; }, 0), p = k.uso?.p || ultima(k)?.p;
+    render();
+    janela(`<h2>⏰ Checklist não finalizado</h2><p>O checklist de <b>${esc(v.nome)}</b> começou às <b>${hora(inicio(k))}</b> e ainda não foi finalizado.</p><p>${t ? `Falta verificar ${t} ${t > 1 ? "materiais" : "material"}.` : "Todos os materiais já foram verificados. Só falta finalizar."}${p ? ` Quem está fazendo: <b>${esc(p)}</b>.` : ""}</p><div class="pes"><button type="button" data-x>Fechar</button><button class="pri" value="ok">Ver checklist</button></div>`, () => { E.vtr = id; E.data = E.dia = d; ir("servico"); });
+    return;
+  }
+}
+/* Notificação do Android, marcada no celular de quem está fazendo a conferência: chega com o app fechado e sem internet.
+   Precisa do APK que tem a função "lembrete"; no iPhone e nos APKs antigos fica só o aviso na tela. */
+function notificar() {
+  if (!App?.lembrete || !Dados.papel) return;
+  const g = guarda.ler("alarmes", {}), d = hoje(); let mudou = false;
+  for (const [id, v] of vtrs()) {
+    const k = Dados.db.conferencias?.[id]?.[d], chave = id + "/" + d, t = inicio(k) + PRAZO;
+    if (!k || k.fim || k.uso?.d !== aparelho || !Number.isFinite(t) || g[chave] === t || t <= Date.now()) continue;
+    App.lembrete(chave, t, "Checklist não finalizado", `O checklist de ${v.nome} foi aberto às ${hora(t - PRAZO)} e ainda não foi finalizado. Toque para abrir.`); g[chave] = t; mudou = true;
+  }
+  for (const chave in g) {
+    const [id, dia] = chave.split("/"), k = Dados.db.conferencias?.[id]?.[dia];
+    if (dia === d && k && !k.fim && k.uso?.d === aparelho && Number.isFinite(inicio(k))) continue;
+    App.cancelarLembrete(chave); delete g[chave]; mudou = true;
+  }
+  if (mudou) guarda.por("alarmes", g);
+}
 let usoAntes = "";
 setInterval(() => {
   if (document.hidden || !Dados.papel || !E.vtr) return;
   if (editando() && !trava() && !usoOutro() && (Dados.conectado || !Dados.comServidor) && Date.now() - (conf().uso?.d === aparelho ? conf().uso.h : 0) > 55e3) Dados.escrever(assume({}));
   const a = usoOutro()?.p || ""; if (a !== usoAntes) render();
+  lembrar();
 }, 10e3);
 const estado = (it, m) => !m ? "não verificado" : `${m.q}${m.q !== it.q ? " de " + it.q : ""}${m.obs ? ", " + m.obs : ""}`;
 const linhaLog = l => l.t === "reab" ? "Reabriu o checklist" : l.t === "fim" ? "Finalizou o checklist" : `${l.n}: de "${l.de}" para "${l.para}"`;
@@ -117,6 +155,7 @@ function gravaItem(it, id, m) {
   o[raizC() + "itens/" + id] = m ? { ...m, ...(ant ? { a: ant } : {}) } : null;
   // mudança no que já estava marcado (ou depois de reabrir) fica registrada
   if ((k || m) && (conf().reab || k && (k.p !== quem() || mal(it, k)))) o[raizC() + "log/" + novoId("g")] = { t: "mud", h: Date.now(), p: quem(), n: it.n, de: estado(it, k), para: estado(it, m) };
+  if (m && !Number.isFinite(inicio(conf()))) o[raizC() + "ini"] = m.h;
   assume(marcaUlt(o));
   Dados.escrever(sumario(o, (m ? 1 : 0) - (k ? 1 : 0), (mal(it, m) ? 1 : 0) - (mal(it, k) ? 1 : 0)));
 }
@@ -136,7 +175,7 @@ function telaServico() {
   ${pessoas(k).length ? `<p class="mut conf">Conferido por: <b>${esc(pessoas(k).join(", "))}</b></p>` : ""}
   <div class="duas"><label>Data<input id="data" type="date" max="${hoje()}" value="${esc(E.data)}"></label>
   <label>VTR<select id="vtr">${vtrs().map(([id, v]) => `<option value="${esc(id)}" ${id === E.vtr ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label></div>
-  ${passado() ? `<p class="so">Checklist de ${dataBR(E.data)}: só consulta. <button data-a="hoje">Ir para hoje</button></p>` : ""}${avisoUso()}<h2>${k.fim ? "Conferência finalizada" : t.t ? `${t.v} de ${t.t} materiais verificados` : "Ainda sem materiais"}</h2>
+  ${passado() ? `<p class="so">Checklist de ${dataBR(E.data)}: só consulta. <button data-a="hoje">Ir para hoje</button></p>` : ""}${linhaAtraso()}${avisoUso()}<h2>${k.fim ? "Conferência finalizada" : t.t ? `${t.v} de ${t.t} materiais verificados` : "Ainda sem materiais"}</h2>
   <p class="mut">${t.m ? `${t.m} com alteração. ` : ""}${t.t ? "Toque no compartimento para conferir." : `A lista de ${esc(vtr()?.nome)} ainda não foi cadastrada. ${Dados.papel === "admin" ? "Cadastre na tela Lista." : "O administrador precisa cadastrar."}`}</p>${linhaUlt()}
   
   <div class="vtr"${cs.length ? "" : " hidden"}>${["C", "D", "S", "E", "T"].map(l => `<div class="${l}">${cs.filter(([, c]) => (c.lado || "S") === l).map(bt).join("")}</div>`).join("")}</div>
@@ -430,7 +469,7 @@ const acoes = {
     janela(`<h2>Reabrir para alterar</h2><p>Será a reabertura ${n + 1} de ${MAX_REAB} permitidas hoje. O que mudar fica registrado no seu nome.</p>${campoNome("", "Quem vai alterar")}${pes("Reabrir")}`, () => {
       if (!$("#fp").value.trim()) return false; if (passado()) { presa(); return; } if (ocupada()) return; if (!conf().fim) { toast("A conferência já foi reaberta."); return; } setQuem($("#fp").value);
       E.edit = chaveEdicao(n + 1);
-      Dados.escrever({ [raizC() + "fim"]: null, [raizC() + "ult"]: { h: Date.now(), p: quem() }, [raizC() + "reab"]: n + 1, [raizC() + "atualizado"]: Date.now(), [raizC() + "log/" + novoId("g")]: { t: "reab", h: Date.now(), p: quem() }, [`historico/${E.vtr}/${E.data}/fim`]: null, [raizC() + "uso"]: { p: quem(), d: aparelho, h: Date.now() } }); }); },
+      Dados.escrever({ [raizC() + "fim"]: null, [raizC() + "ult"]: { h: Date.now(), p: quem() }, [raizC() + "reab"]: n + 1, [raizC() + "ini"]: Date.now(), [raizC() + "atualizado"]: Date.now(), [raizC() + "log/" + novoId("g")]: { t: "reab", h: Date.now(), p: quem() }, [`historico/${E.vtr}/${E.data}/fim`]: null, [raizC() + "uso"]: { p: quem(), d: aparelho, h: Date.now() } }); }); },
   hoje: () => { E.data = E.dia = hoje(); render(); },
   verrel: async () => { if (!Dados.db.historico?.[E.vtr]?.[E.data]) await Dados.buscar(`historico/${E.vtr}/${E.data}`).catch(() => {}); verRelatorio(E.data); },
   rel: b => verRelatorio(b.dataset.id),
@@ -551,6 +590,6 @@ function ajustaSelecao() {
   for (const n of ["DISEP", "SEDE"]) if (!tem(n)) o["lista/vtrs/" + novoId("v") + n.toLowerCase()] = { nome: n, o: ordem += 10 };
   Dados.escrever(o);
 }
-Dados.aoMudar = () => { ajustaSelecao(); render(); }; Dados.aoErro = t => toast(t);
+Dados.aoMudar = () => { ajustaSelecao(); notificar(); render(); }; Dados.aoErro = t => toast(t);
 render(); Dados.conectar(); verificar(); setInterval(verificar, 30 * 60e3);
 App?.abriu?.();

@@ -1,5 +1,6 @@
 package br.checklist.abts;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
@@ -8,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -208,6 +210,15 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> web.loadUrl("https://" + HOST + "/index.html"));
             return true;
         }
+        /** Marca a notificação de checklist não finalizado; pede a permissão na primeira vez. */
+        @JavascriptInterface public void lembrete(String id, double quando, String titulo, String texto) {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 2);
+                Lembrete.marcar(MainActivity.this, id, (long) quando, titulo, texto);
+            });
+        }
+        @JavascriptInterface public void cancelarLembrete(String id) { runOnUiThread(() -> Lembrete.cancelar(MainActivity.this, id)); }
         @JavascriptInterface public String repo() { return BuildConfig.REPO; }
 
         @JavascriptInterface public void compartilhar(String texto) {
