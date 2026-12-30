@@ -36,6 +36,8 @@ jobs:
           CHAVE_APP: ${{ secrets.CHAVE_APP }}
         run: |
           if [ -z "$CHAVE_APP" ]; then
+            # os celulares baixariam um APK que não existe: melhor não publicar nada
+            if [ "$(cat apk-minimo.txt)" -ge "$NUMERO_VERSAO" ]; then echo "::error::Esta versão precisa de APK novo. Cadastre o segredo CHAVE_APP."; exit 1; fi
             echo "::notice::Sem o segredo CHAVE_APP: o APK não foi gerado. A atualização online funciona normalmente."
             exit 0
           fi
@@ -61,6 +63,7 @@ jobs:
 
   site:
     name: Site (iPhone)
+    needs: apk # o aviso de atualização só sai depois que o APK está disponível
     runs-on: ubuntu-latest
     environment:
       name: github-pages
